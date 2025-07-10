@@ -3,24 +3,20 @@
 // Only track the manual synth for ~play function
 ~synth = nil;
 
-// Entity starting functions that take input buffers as parameters
-~startEntityA = { |inputBuffer|
+// Generic entity starting function that takes input buffer and entityID
+~startEntity = { |inputBuffer, entityID|
     var outputBuffer = Buffer.alloc(s, inputBuffer.numFrames, inputBuffer.numChannels);
     outputBuffer.sampleRate = s.sampleRate;
     
-    ("Debug: Entity A using " ++ inputBuffer ++ " as input, " ++ outputBuffer ++ " as output").postln;
-    Synth(\entityProcessor, [\inBuf, inputBuffer, \outBuf, outputBuffer, \entityID, 0]);
-    "Entity A synth created".postln;
+    ("Entity " ++ entityID ++ "'s turn...").postln;
+    ("Debug: Entity " ++ entityID ++ " using " ++ inputBuffer ++ " as input, " ++ outputBuffer ++ " as output").postln;
+    Synth(\entityProcessor, [\inBuf, inputBuffer, \outBuf, outputBuffer, \entityID, entityID]);
+    ("Entity " ++ entityID ++ " synth created").postln;
 };
 
-~startEntityB = { |inputBuffer|
-    var outputBuffer = Buffer.alloc(s, inputBuffer.numFrames, inputBuffer.numChannels);
-    outputBuffer.sampleRate = s.sampleRate;
-    
-    ("Debug: Entity B using " ++ inputBuffer ++ " as input, " ++ outputBuffer ++ " as output").postln;
-    Synth(\entityProcessor, [\inBuf, inputBuffer, \outBuf, outputBuffer, \entityID, 1]);
-    "Entity B synth created".postln;
-};
+// Convenience functions that call the generic function
+~startEntityA = { |inputBuffer| ~startEntity.value(inputBuffer, 0); };
+~startEntityB = { |inputBuffer| ~startEntity.value(inputBuffer, 1); };
 
 // Set up callback responders ONCE during initialization
 ~setupEntityCallbacks = {
@@ -28,7 +24,7 @@
     
     // Generic entity started responder
     OSCFunc({ |msg, time, addr, recvPort|
-        var entityID = msg[3];
+        var entityID = msg[3].asInteger;
         ("Debug: Entity " ++ entityID ++ " started! msg: " ++ msg).postln;
     }, '/entity_started');
     
@@ -36,9 +32,10 @@
     OSCFunc({ |msg, time, addr, recvPort|
         var entityID, outputBufferID, numFrames, numChannels, outputBuffer;
         
-        ("Entity finished! Full message: " ++ msg).postln;
+        entityID = msg[3].asInteger;
         
-        entityID = msg[3];
+        ("Entity " ++ entityID ++ " finished! Full message: " ++ msg).postln;
+        
         outputBufferID = msg[4];
         numFrames = msg[5];
         numChannels = msg[6];
@@ -58,17 +55,17 @@
             
             // Route based on which entity finished
             if(entityID == 0) {
-                // Entity A finished → start Entity B
+                // Entity 0 finished → start Entity 1
                 fork {
                     0.1.wait; // Brief delay for cleanup
-                    "Entity A → Entity B".postln;
+                    "Entity 0 → Entity 1".postln;
                     ~startEntityB.value(outputBuffer);
                 };
             } {
-                // Entity B finished → start Entity A
+                // Entity 1 finished → start Entity 0
                 fork {
                     0.1.wait; // Brief delay for cleanup
-                    "Entity B → Entity A".postln;
+                    "Entity 1 → Entity 0".postln;
                     ~startEntityA.value(outputBuffer);
                 };
             };
@@ -84,12 +81,6 @@
 ~setupControlFunctions = {
     "Setting up control functions...".postln;
     
-    // Test beep function
-    ~testBeep = {
-        "Testing beep...".postln;
-        {SinOsc.ar(440, 0, 0.3) * EnvGen.kr(Env.perc, doneAction: 2)}.play;
-    };
-
     // Play function
     ~play = {
         "Starting playback...".postln;
@@ -98,7 +89,7 @@
         ~synth.postln;
     };
 
-    // Start conversation - kick off Entity A with source buffer
+    // Start conversation - kick off Entity 0 with source buffer
     ~startConversation = {
         "Starting conversation...".postln;
         "Buffer frames: " ++ ~sourceBuffer.numFrames.postln;
@@ -106,9 +97,9 @@
         // Debug buffer state
         ("Source buffer: " ++ ~sourceBuffer).postln;
         
-        // Start with Entity A using source buffer
-        "Entity A's turn (first turn)...".postln;
-        ("Debug: Entity A using source buffer as input").postln;
+        // Start with Entity 0 using source buffer
+        "Entity 0's turn (first turn)...".postln;
+        ("Debug: Entity 0 using source buffer as input").postln;
         ~startEntityA.value(~sourceBuffer);
     };
 

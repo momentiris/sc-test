@@ -11,7 +11,7 @@
         Out.ar(out, sig * amp);
     }).add;
 
-    // Generic entity processor - takes entityID to identify which entity
+    // Generic entity processor - takes entityID as number (0 for A, 1 for B)
     SynthDef(\entityProcessor, {
         arg inBuf, outBuf, entityID=0, amp=0.5;
         var sig = PlayBuf.ar(2, inBuf, BufRateScale.kr(inBuf), loop: 0, doneAction: 2);

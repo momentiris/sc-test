@@ -50,7 +50,6 @@ Contains initialization logic:
 ~startConversation.value  // Start entity conversation
 ~play.value              // Play source once
 ~stop.value              // Stop conversation
-~testBeep.value          // Test audio
 ```
 
 ## How It Works

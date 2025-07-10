@@ -34,5 +34,4 @@
     "  ~startConversation.value - Start entity conversation".postln;
     "  ~play.value             - Play source once".postln;
     "  ~stop.value             - Stop conversation".postln;
-    "  ~testBeep.value         - Test audio".postln;
 }; 
