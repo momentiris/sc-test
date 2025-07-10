@@ -8,9 +8,8 @@
     var outputBuffer = Buffer.alloc(s, inputBuffer.numFrames, inputBuffer.numChannels);
     outputBuffer.sampleRate = s.sampleRate;
     
-    "Entity A's turn...".postln;
     ("Debug: Entity A using " ++ inputBuffer ++ " as input, " ++ outputBuffer ++ " as output").postln;
-    Synth(\entityA, [\inBuf, inputBuffer, \outBuf, outputBuffer]);
+    Synth(\entityProcessor, [\inBuf, inputBuffer, \outBuf, outputBuffer, \entityID, 0]);
     "Entity A synth created".postln;
 };
 
@@ -18,9 +17,8 @@
     var outputBuffer = Buffer.alloc(s, inputBuffer.numFrames, inputBuffer.numChannels);
     outputBuffer.sampleRate = s.sampleRate;
     
-    "Entity B's turn...".postln;
     ("Debug: Entity B using " ++ inputBuffer ++ " as input, " ++ outputBuffer ++ " as output").postln;
-    Synth(\entityB, [\inBuf, inputBuffer, \outBuf, outputBuffer]);
+    Synth(\entityProcessor, [\inBuf, inputBuffer, \outBuf, outputBuffer, \entityID, 1]);
     "Entity B synth created".postln;
 };
 
@@ -28,26 +26,25 @@
 ~setupEntityCallbacks = {
     "Setting up OSC callbacks...".postln;
     
-    // Just create the responders - no need to track them
+    // Generic entity started responder
     OSCFunc({ |msg, time, addr, recvPort|
-        ("Debug: Entity A started! msg: " ++ msg).postln;
-    }, '/entityA_started');
+        var entityID = msg[3];
+        ("Debug: Entity " ++ entityID ++ " started! msg: " ++ msg).postln;
+    }, '/entity_started');
     
+    // Generic entity done responder - routes based on entityID
     OSCFunc({ |msg, time, addr, recvPort|
-        ("Debug: Entity B started! msg: " ++ msg).postln;
-    }, '/entityB_started');
-    
-    // Entity A done → call Entity B with Entity A's output buffer
-    OSCFunc({ |msg, time, addr, recvPort|
-        var outputBufferID, numFrames, numChannels, outputBuffer;
+        var entityID, outputBufferID, numFrames, numChannels, outputBuffer;
         
-        ("Entity A finished! Full message: " ++ msg).postln;
+        ("Entity finished! Full message: " ++ msg).postln;
         
-        outputBufferID = msg[3];
-        numFrames = msg[4];
-        numChannels = msg[5];
+        entityID = msg[3];
+        outputBufferID = msg[4];
+        numFrames = msg[5];
+        numChannels = msg[6];
         
-        if(outputBufferID.notNil && numFrames.notNil && numChannels.notNil) {
+        if(entityID.notNil && outputBufferID.notNil && numFrames.notNil && numChannels.notNil) {
+            entityID = entityID.asInteger;
             outputBufferID = outputBufferID.asInteger;
             numFrames = numFrames.asInteger;
             numChannels = numChannels.asInteger;
@@ -59,55 +56,26 @@
                 bufnum: outputBufferID
             );
             
-            
-            fork {
-                0.1.wait; // Brief delay for cleanup
-                "Entity A → Entity B".postln;
-                ~startEntityB.value(outputBuffer);
+            // Route based on which entity finished
+            if(entityID == 0) {
+                // Entity A finished → start Entity B
+                fork {
+                    0.1.wait; // Brief delay for cleanup
+                    "Entity A → Entity B".postln;
+                    ~startEntityB.value(outputBuffer);
+                };
+            } {
+                // Entity B finished → start Entity A
+                fork {
+                    0.1.wait; // Brief delay for cleanup
+                    "Entity B → Entity A".postln;
+                    ~startEntityA.value(outputBuffer);
+                };
             };
         } {
             "ERROR: Missing buffer metadata in message!".postln;
         };
-    }, '/entityA_done');
-    
-    // Entity B done → call Entity A with Entity B's output buffer
-    OSCFunc({ |msg, time, addr, recvPort|
-        var outputBufferID, numFrames, numChannels, outputBuffer;
-        
-        ("Entity B finished! Full message: " ++ msg).postln;
-        ("Message length: " ++ msg.size).postln;
-        msg.do { |item, index|
-            ("msg[" ++ index ++ "] = " ++ item).postln;
-        };
-        
-        outputBufferID = msg[3];
-        numFrames = msg[4];
-        numChannels = msg[5];
-        
-        if(outputBufferID.notNil && numFrames.notNil && numChannels.notNil) {
-            outputBufferID = outputBufferID.asInteger;
-            numFrames = numFrames.asInteger;
-            numChannels = numChannels.asInteger;
-            
-            // Create Buffer reference with metadata
-            outputBuffer = Buffer(s, 
-                numFrames: numFrames, 
-                numChannels: numChannels, 
-                bufnum: outputBufferID
-            );
-            
-            ("Entity B finished! Output buffer ID: " ++ outputBufferID ++ 
-             ", frames: " ++ numFrames ++ ", channels: " ++ numChannels).postln;
-            
-            fork {
-                0.1.wait; // Brief delay for cleanup
-                "Entity B → Entity A".postln;
-                ~startEntityA.value(outputBuffer);
-            };
-        } {
-            "ERROR: Missing buffer metadata in message!".postln;
-        };
-    }, '/entityB_done');
+    }, '/entity_done');
     
     "Entity callbacks set up.".postln;
 };
