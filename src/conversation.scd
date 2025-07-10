@@ -19,12 +19,6 @@
 ~setupEntityCallbacks = {
     "Setting up OSC callbacks...".postln;
     
-    // Generic entity started responder
-    OSCFunc({ |msg, time, addr, recvPort|
-        var entityID = msg[3].asInteger;
-        ("Debug: Entity " ++ entityID ++ " started! msg: " ++ msg).postln;
-    }, '/entity_started');
-    
     // Generic entity done responder - routes based on entityID
     OSCFunc({ |msg, time, addr, recvPort|
         var entityID, outputBufferID, numFrames, numChannels, outputBuffer;

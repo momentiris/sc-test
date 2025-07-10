@@ -23,8 +23,6 @@
         RecordBuf.ar(sig, outBuf, 0, 1, 0, 1, 0, 1);
         // Send callback with entityID, output buffer ID, numFrames, and numChannels
         SendReply.kr(Trig1.kr(finished >= 0.99, 0.01), '/entity_done', [entityID, outBuf, BufFrames.kr(outBuf), BufChannels.kr(outBuf)]);
-        // Debug: send a message immediately when synth starts
-        SendReply.kr(Impulse.kr(0), '/entity_started', [entityID, outBuf]);
         // Synth frees itself via doneAction: 2
     }).add;
     
