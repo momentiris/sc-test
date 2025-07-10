@@ -32,6 +32,5 @@
     "Sound conversation machine ready!".postln;
     "Commands:".postln;
     "  ~startConversation.value - Start entity conversation".postln;
-    "  ~play.value             - Play source once".postln;
     "  ~stop.value             - Stop conversation".postln;
 }; 

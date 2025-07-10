@@ -1,8 +1,5 @@
 // Conversation logic for Sound Conversation System
 
-// Only track the manual synth for ~play function
-~synth = nil;
-
 // Generic entity starting function that takes input buffer and entityID
 ~startEntity = { |inputBuffer, entityID|
     var outputBuffer = Buffer.alloc(s, inputBuffer.numFrames, inputBuffer.numChannels);
@@ -81,14 +78,6 @@
 ~setupControlFunctions = {
     "Setting up control functions...".postln;
     
-    // Play function
-    ~play = {
-        "Starting playback...".postln;
-        ~synth = Synth(\playFile, [\buf, ~sourceBuffer]);
-        "Synth created:".postln;
-        ~synth.postln;
-    };
-
     // Start conversation - kick off Entity 0 with source buffer
     ~startConversation = {
         "Starting conversation...".postln;

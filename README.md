@@ -48,7 +48,6 @@ Contains initialization logic:
 
 ```supercollider
 ~startConversation.value  // Start entity conversation
-~play.value              // Play source once
 ~stop.value              // Stop conversation
 ```
 
