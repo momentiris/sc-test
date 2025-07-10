@@ -1,10 +1,6 @@
 // Conversation logic for Sound Conversation System
 
-// Global conversation state
-~currentEntity = \A;
-~conversationActive = false;
-~entityA = nil;
-~entityB = nil;
+// Only track the manual synth for ~play function
 ~synth = nil;
 
 // OSC callback responders
@@ -13,19 +9,19 @@
 ~debugResponderA = nil;
 ~debugResponderB = nil;
 
-// Explicit entity starting functions
+// Entity starting functions
 ~startEntityA = {
     "Entity A's turn...".postln;
     ("Debug: Entity A using bufferB as input, bufferA as output").postln;
-    ~entityA = Synth(\entityA, [\inBuf, ~bufferB, \outBuf, ~bufferA]);
-    ("Debug: Created Entity A synth: " ++ ~entityA).postln;
+    Synth(\entityA, [\inBuf, ~bufferB, \outBuf, ~bufferA]);
+    "Entity A synth created".postln;
 };
 
 ~startEntityB = {
     "Entity B's turn...".postln;
     ("Debug: Entity B using bufferA as input, bufferB as output").postln;
-    ~entityB = Synth(\entityB, [\inBuf, ~bufferA, \outBuf, ~bufferB]);
-    ("Debug: Created Entity B synth: " ++ ~entityB).postln;
+    Synth(\entityB, [\inBuf, ~bufferA, \outBuf, ~bufferB]);
+    "Entity B synth created".postln;
 };
 
 // Set up callback responders ONCE during initialization
@@ -57,35 +53,23 @@
         ("Debug: Entity B started! msg: " ++ msg).postln;
     }, '/entityB_started');
     
-    // Entity A done callback - single execution
+    // Entity A done → directly call Entity B
     ~entityAResponder = OSCFunc({ |msg, time, addr, recvPort|
         ("Entity A finished! msg: " ++ msg).postln;
-        // Clear synth reference so new ones can be created
-        ~entityA = nil;
-        if(~conversationActive) {
-            // No need to copy - Entity A recorded directly into ~bufferA
-            fork {
-                0.1.wait; // Brief delay for cleanup
-                "Switching to Entity B".postln;
-                ~currentEntity = \B;
-                ~nextEntityTurn.value;
-            };
+        fork {
+            0.1.wait; // Brief delay for cleanup
+            "Entity A → Entity B".postln;
+            ~startEntityB.value;
         };
     }, '/entityA_done');
     
-    // Entity B done callback - single execution
+    // Entity B done → directly call Entity A
     ~entityBResponder = OSCFunc({ |msg, time, addr, recvPort|
         ("Entity B finished! msg: " ++ msg).postln;
-        // Clear synth reference so new ones can be created
-        ~entityB = nil;
-        if(~conversationActive) {
-            // No need to copy - Entity B recorded directly into ~bufferB
-            fork {
-                0.1.wait; // Brief delay for cleanup
-                "Switching to Entity A".postln;
-                ~currentEntity = \A;
-                ~nextEntityTurn.value;
-            };
+        fork {
+            0.1.wait; // Brief delay for cleanup
+            "Entity B → Entity A".postln;
+            ~startEntityA.value;
         };
     }, '/entityB_done');
     
@@ -110,7 +94,7 @@
         ~synth.postln;
     };
 
-    // Start conversation between entities
+    // Start conversation - just kick off Entity A with source buffer
     ~startConversation = {
         "Starting conversation...".postln;
         "Buffer frames: " ++ ~sourceBuffer.numFrames.postln;
@@ -120,53 +104,29 @@
         ("Buffer A: " ++ ~bufferA).postln;
         ("Buffer B: " ++ ~bufferB).postln;
         
-        // Initialize conversation state
-        ~conversationActive = true;
-        ~currentEntity = \A;
-        
-        // EXPLICIT FIRST TURN: Entity A uses source buffer
+        // Start with Entity A using source buffer
         "Entity A's turn (first turn)...".postln;
         ("Debug: Entity A using source buffer as input, bufferA as output").postln;
-        ~entityA = Synth(\entityA, [\inBuf, ~sourceBuffer, \outBuf, ~bufferA]);
-        ("Debug: Created Entity A synth: " ++ ~entityA).postln;
-    };
-    
-    // Handle entity turns with explicit buffer routing
-    ~nextEntityTurn = {
-        if(~conversationActive) {
-            // Guard against multiple simultaneous synths
-            if(~currentEntity == \A && ~entityA.isNil) {
-                ~startEntityA.value;  // Entity A always uses bufferB (after first turn)
-            } {
-                if(~currentEntity == \B && ~entityB.isNil) {
-                    ~startEntityB.value;  // Entity B always uses bufferA
-                } {
-                    ("Debug: Skipping turn - synth already running. A: " ++ ~entityA ++ " B: " ++ ~entityB).postln;
-                };
-            };
-        } {
-            "Debug: Conversation not active, skipping turn".postln;
-        };
+        Synth(\entityA, [\inBuf, ~sourceBuffer, \outBuf, ~bufferA]);
+        "Entity A synth created".postln;
     };
 
-    // Stop conversation
+    // Stop conversation - remove callbacks entirely
     ~stopConversation = {
         "Stopping conversation...".postln;
-        ~conversationActive = false;
         
-        // Free entity synths gracefully
-        [~entityA, ~entityB, ~synth].do { |synth|
-            if(synth.notNil) {
-                try {
-                    synth.free;
-                    ("Freed: " ++ synth).postln;
-                } {
-                    ("Synth already freed: " ++ synth).postln;
-                };
+        // Free manual synth if running
+        if(~synth.notNil) {
+            try {
+                ~synth.free;
+                ("Freed: " ++ ~synth).postln;
+            } {
+                ("Synth already freed: " ++ ~synth).postln;
             };
         };
         
-        // Clean up OSC responders
+        // Remove OSC responders entirely - this stops the conversation
+        // Entity synths will finish naturally and free themselves
         if(~entityAResponder.notNil) { ~entityAResponder.free; ~entityAResponder = nil };
         if(~entityBResponder.notNil) { ~entityBResponder.free; ~entityBResponder = nil };
         if(~debugResponderA.notNil) { ~debugResponderA.free; ~debugResponderA = nil };
@@ -176,10 +136,7 @@
         0.1.wait;
         
         // Clear references
-        ~entityA = nil;
-        ~entityB = nil;
         ~synth = nil;
-        ~currentEntity = \A;
         "Conversation stopped.".postln;
     };
     
