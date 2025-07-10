@@ -3,24 +3,24 @@
 // Only track the manual synth for ~play function
 ~synth = nil;
 
-// OSC callback responders
-~entityAResponder = nil;
-~entityBResponder = nil;
-~debugResponderA = nil;
-~debugResponderB = nil;
-
-// Entity starting functions
-~startEntityA = {
+// Entity starting functions that take input buffers as parameters
+~startEntityA = { |inputBuffer|
+    var outputBuffer = Buffer.alloc(s, inputBuffer.numFrames, inputBuffer.numChannels);
+    outputBuffer.sampleRate = s.sampleRate;
+    
     "Entity A's turn...".postln;
-    ("Debug: Entity A using bufferB as input, bufferA as output").postln;
-    Synth(\entityA, [\inBuf, ~bufferB, \outBuf, ~bufferA]);
+    ("Debug: Entity A using " ++ inputBuffer ++ " as input, " ++ outputBuffer ++ " as output").postln;
+    Synth(\entityA, [\inBuf, inputBuffer, \outBuf, outputBuffer]);
     "Entity A synth created".postln;
 };
 
-~startEntityB = {
+~startEntityB = { |inputBuffer|
+    var outputBuffer = Buffer.alloc(s, inputBuffer.numFrames, inputBuffer.numChannels);
+    outputBuffer.sampleRate = s.sampleRate;
+    
     "Entity B's turn...".postln;
-    ("Debug: Entity B using bufferA as input, bufferB as output").postln;
-    Synth(\entityB, [\inBuf, ~bufferA, \outBuf, ~bufferB]);
+    ("Debug: Entity B using " ++ inputBuffer ++ " as input, " ++ outputBuffer ++ " as output").postln;
+    Synth(\entityB, [\inBuf, inputBuffer, \outBuf, outputBuffer]);
     "Entity B synth created".postln;
 };
 
@@ -28,48 +28,84 @@
 ~setupEntityCallbacks = {
     "Setting up OSC callbacks...".postln;
     
-    // Clean up any existing responders thoroughly
-    [~entityAResponder, ~entityBResponder, ~debugResponderA, ~debugResponderB].do { |responder|
-        if(responder.notNil) { 
-            responder.free; 
-            ("Freed existing responder: " ++ responder).postln;
-        };
-    };
-    
-    // Clear references
-    ~entityAResponder = nil;
-    ~entityBResponder = nil;
-    ~debugResponderA = nil;
-    ~debugResponderB = nil;
-    
-    "All existing responders cleaned up.".postln;
-    
-    // Create new responders
-    ~debugResponderA = OSCFunc({ |msg, time, addr, recvPort|
+    // Just create the responders - no need to track them
+    OSCFunc({ |msg, time, addr, recvPort|
         ("Debug: Entity A started! msg: " ++ msg).postln;
     }, '/entityA_started');
     
-    ~debugResponderB = OSCFunc({ |msg, time, addr, recvPort|
+    OSCFunc({ |msg, time, addr, recvPort|
         ("Debug: Entity B started! msg: " ++ msg).postln;
     }, '/entityB_started');
     
-    // Entity A done → directly call Entity B
-    ~entityAResponder = OSCFunc({ |msg, time, addr, recvPort|
-        ("Entity A finished! msg: " ++ msg).postln;
-        fork {
-            0.1.wait; // Brief delay for cleanup
-            "Entity A → Entity B".postln;
-            ~startEntityB.value;
+    // Entity A done → call Entity B with Entity A's output buffer
+    OSCFunc({ |msg, time, addr, recvPort|
+        var outputBufferID, numFrames, numChannels, outputBuffer;
+        
+        ("Entity A finished! Full message: " ++ msg).postln;
+        
+        outputBufferID = msg[3];
+        numFrames = msg[4];
+        numChannels = msg[5];
+        
+        if(outputBufferID.notNil && numFrames.notNil && numChannels.notNil) {
+            outputBufferID = outputBufferID.asInteger;
+            numFrames = numFrames.asInteger;
+            numChannels = numChannels.asInteger;
+            
+            // Create Buffer reference with metadata
+            outputBuffer = Buffer(s, 
+                numFrames: numFrames, 
+                numChannels: numChannels, 
+                bufnum: outputBufferID
+            );
+            
+            
+            fork {
+                0.1.wait; // Brief delay for cleanup
+                "Entity A → Entity B".postln;
+                ~startEntityB.value(outputBuffer);
+            };
+        } {
+            "ERROR: Missing buffer metadata in message!".postln;
         };
     }, '/entityA_done');
     
-    // Entity B done → directly call Entity A
-    ~entityBResponder = OSCFunc({ |msg, time, addr, recvPort|
-        ("Entity B finished! msg: " ++ msg).postln;
-        fork {
-            0.1.wait; // Brief delay for cleanup
-            "Entity B → Entity A".postln;
-            ~startEntityA.value;
+    // Entity B done → call Entity A with Entity B's output buffer
+    OSCFunc({ |msg, time, addr, recvPort|
+        var outputBufferID, numFrames, numChannels, outputBuffer;
+        
+        ("Entity B finished! Full message: " ++ msg).postln;
+        ("Message length: " ++ msg.size).postln;
+        msg.do { |item, index|
+            ("msg[" ++ index ++ "] = " ++ item).postln;
+        };
+        
+        outputBufferID = msg[3];
+        numFrames = msg[4];
+        numChannels = msg[5];
+        
+        if(outputBufferID.notNil && numFrames.notNil && numChannels.notNil) {
+            outputBufferID = outputBufferID.asInteger;
+            numFrames = numFrames.asInteger;
+            numChannels = numChannels.asInteger;
+            
+            // Create Buffer reference with metadata
+            outputBuffer = Buffer(s, 
+                numFrames: numFrames, 
+                numChannels: numChannels, 
+                bufnum: outputBufferID
+            );
+            
+            ("Entity B finished! Output buffer ID: " ++ outputBufferID ++ 
+             ", frames: " ++ numFrames ++ ", channels: " ++ numChannels).postln;
+            
+            fork {
+                0.1.wait; // Brief delay for cleanup
+                "Entity B → Entity A".postln;
+                ~startEntityA.value(outputBuffer);
+            };
+        } {
+            "ERROR: Missing buffer metadata in message!".postln;
         };
     }, '/entityB_done');
     
@@ -94,24 +130,21 @@
         ~synth.postln;
     };
 
-    // Start conversation - just kick off Entity A with source buffer
+    // Start conversation - kick off Entity A with source buffer
     ~startConversation = {
         "Starting conversation...".postln;
         "Buffer frames: " ++ ~sourceBuffer.numFrames.postln;
         
-        // Debug buffer states
+        // Debug buffer state
         ("Source buffer: " ++ ~sourceBuffer).postln;
-        ("Buffer A: " ++ ~bufferA).postln;
-        ("Buffer B: " ++ ~bufferB).postln;
         
         // Start with Entity A using source buffer
         "Entity A's turn (first turn)...".postln;
-        ("Debug: Entity A using source buffer as input, bufferA as output").postln;
-        Synth(\entityA, [\inBuf, ~sourceBuffer, \outBuf, ~bufferA]);
-        "Entity A synth created".postln;
+        ("Debug: Entity A using source buffer as input").postln;
+        ~startEntityA.value(~sourceBuffer);
     };
 
-    // Stop conversation - remove callbacks entirely
+    // Stop conversation - just stop creating synths
     ~stopConversation = {
         "Stopping conversation...".postln;
         
@@ -125,19 +158,12 @@
             };
         };
         
-        // Remove OSC responders entirely - this stops the conversation
-        // Entity synths will finish naturally and free themselves
-        if(~entityAResponder.notNil) { ~entityAResponder.free; ~entityAResponder = nil };
-        if(~entityBResponder.notNil) { ~entityBResponder.free; ~entityBResponder = nil };
-        if(~debugResponderA.notNil) { ~debugResponderA.free; ~debugResponderA = nil };
-        if(~debugResponderB.notNil) { ~debugResponderB.free; ~debugResponderB = nil };
-        
-        // Small delay to let individual frees complete
-        0.1.wait;
+        // That's it! No more synths will be created
+        // OSC responders will just sit there doing nothing
         
         // Clear references
         ~synth = nil;
-        "Conversation stopped.".postln;
+        "Conversation stopped. (OSC responders still exist but inactive)".postln;
     };
     
     // Keep old name for convenience

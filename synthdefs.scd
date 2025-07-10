@@ -21,10 +21,10 @@
         Out.ar(0, sig * amp);
         // RECORD processed audio into assigned output buffer
         RecordBuf.ar(sig, outBuf, 0, 1, 0, 1, 0, 1);
-        // Send callback ONCE when duration completes - no race conditions
-        SendReply.kr(Trig1.kr(finished >= 0.99, 0.01), '/entityA_done', [BufFrames.kr(inBuf)]);
+        // Send callback with OUTPUT buffer ID, numFrames, and numChannels
+        SendReply.kr(Trig1.kr(finished >= 0.99, 0.01), '/entityA_done', [outBuf, BufFrames.kr(outBuf), BufChannels.kr(outBuf)]);
         // Debug: send a message immediately when synth starts
-        SendReply.kr(Impulse.kr(0), '/entityA_started', [BufFrames.kr(inBuf)]);
+        SendReply.kr(Impulse.kr(0), '/entityA_started', [outBuf]);
         // Synth frees itself via doneAction: 2
     }).add;
 
@@ -38,10 +38,10 @@
         Out.ar(0, sig * amp);
         // RECORD processed audio into assigned output buffer
         RecordBuf.ar(sig, outBuf, 0, 1, 0, 1, 0, 1);
-        // Send callback ONCE when duration completes - no race conditions
-        SendReply.kr(Trig1.kr(finished >= 0.99, 0.01), '/entityB_done', [BufFrames.kr(inBuf)]);
+        // Send callback with OUTPUT buffer ID, numFrames, and numChannels
+        SendReply.kr(Trig1.kr(finished >= 0.99, 0.01), '/entityB_done', [outBuf, BufFrames.kr(outBuf), BufChannels.kr(outBuf)]);
         // Debug: send a message immediately when synth starts
-        SendReply.kr(Impulse.kr(0), '/entityB_started', [BufFrames.kr(inBuf)]);
+        SendReply.kr(Impulse.kr(0), '/entityB_started', [outBuf]);
         // Synth frees itself via doneAction: 2
     }).add;
     
