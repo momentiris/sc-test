@@ -17,7 +17,7 @@
     ~setupControlFunctions.value;
     
     // Load source buffer
-    ~sourceBuffer = Buffer.read(s, "sitcom_laugh.wav".resolveRelative, action: {
+    ~sourceBuffer = Buffer.read(s, "asdf2.wav".resolveRelative, action: {
         "Source buffer loaded successfully!".postln;
         "Source buffer info:".postln;
         ~sourceBuffer.numChannels.postln;
