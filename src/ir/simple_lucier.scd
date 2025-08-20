@@ -29,7 +29,7 @@
     if(Server.default.serverRunning.not) { "Boot server first".postln; ^nil };
     Server.default.sync;
     ~setupSynthDefs.value;
-    ~room.buffers = Array.fill(~room.maxIterations + 1, { Buffer.alloc(Server.default, Server.default.sampleRate * 10, 2) });
+    // Buffers will be allocated in ~loadSourceAudio based on actual audio duration
     
     // Load impulse response and check for issues
     ~room.irBuffer = Buffer.read(Server.default, "/Users/andlundq/dev/sitcomhaha/src/ir/5-44k.wav", action: { |buf|
@@ -75,8 +75,22 @@
 ~loadSourceAudio = { |path|
     if(~room.sourceBuffer.notNil) { ~room.sourceBuffer.free };
     ~room.sourceBuffer = Buffer.read(Server.default, path, action: { |buf|
+        var audioDuration = buf.duration;
+        var irDuration = if(~room.irBuffer.notNil) { ~room.irBuffer.duration } { 2.0 };
+        var totalDuration = audioDuration + irDuration + 1.0; // Extra 1 sec safety
+        
+        ("Source audio duration: " ++ audioDuration ++ " seconds").postln;
+        ("IR duration: " ++ irDuration ++ " seconds").postln;
+        ("Required buffer duration: " ++ totalDuration ++ " seconds").postln;
+        
+        // Reallocate buffers to fit the full audio + IR tail
+        if(~room.buffers.notNil) { ~room.buffers.do(_.free) };
+        ~room.buffers = Array.fill(~room.maxIterations + 1, { 
+            Buffer.alloc(Server.default, totalDuration * Server.default.sampleRate, 2)
+        });
+        
         buf.copyData(~room.buffers[0]);
-        "Audio loaded".postln;
+        "Audio loaded with properly sized buffers".postln;
     });
 };
 
@@ -121,8 +135,8 @@
     if(Server.default.serverRunning.not) {
         // Set memory size before booting
         Server.default.boot;
-        Server.default.doWhenBooted({ ~initRoomSimulation.value; ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/nils/asdf2.wav"); });
-    } { ~initRoomSimulation.value; ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/asdf2.wav"); };
+        Server.default.doWhenBooted({ ~initRoomSimulation.value; ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/laughter.wav"); });
+    } { ~initRoomSimulation.value; ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/laughter.wav"); };
 };
 
 "Quick start: ~initComplete.value then ~startRoomSimulation.value".postln;
