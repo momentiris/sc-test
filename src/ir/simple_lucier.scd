@@ -1,13 +1,25 @@
-~room = (currentIteration: 0, maxIterations: 32, iterationDelay: 1.0, sourceBuffer: nil, buffers: nil, irBuffer: nil, irSpectral: nil, fftSize: 4096);
+~room = (currentIteration: 0, maxIterations: 32, iterationDelay: 1.0, sourceBuffer: nil, buffers: nil, irBuffer: nil, irSpectral: nil, fftSize: 4096, recordedDurations: nil);
 
 ~setupSynthDefs = {
     SynthDef(\playFile, { arg buf, out=0, amp=0.7; var sig; sig = PlayBuf.ar(2, buf, BufRateScale.kr(buf), doneAction: 2); Out.ar(out, sig * amp); }).add;
+    
+    // Separate timing synth
+    SynthDef(\timer, { |duration, iteration, outBuf|
+        var trigger;
+        trigger = TDelay.kr(Impulse.kr(0), duration);
+        SendReply.kr(trigger, '/iteration_complete', [iteration, outBuf]);
+    }).add;
+    
     SynthDef(\roomProcessor, { 
-        arg inBuf, outBuf, irBuf, iteration=0, roomGain=0.7;
-        var sig, duration, roomSig, testIR, localIR;
+        arg inBuf, outBuf, irBuf, irDuration, iteration=0, roomGain=0.7;
+        var sig, duration, roomSig, totalDuration;
         
         sig = PlayBuf.ar(2, inBuf, BufRateScale.kr(inBuf), loop: 0, doneAction: 2);
         duration = BufDur.kr(inBuf);
+        
+        // Calculate total duration including IR tail
+        // The convolution output will be input_duration + IR_duration - 1
+        totalDuration = duration + irDuration - (1.0/Server.default.sampleRate);
         
         // Apply convolution with level control using spectral buffer
         roomSig = [
@@ -21,7 +33,6 @@
         
         Out.ar(0, roomSig * roomGain);
         RecordBuf.ar(roomSig, outBuf, 0, 1, 0, 1, 0, 1);
-        SendReply.kr(Trig1.kr(Line.kr(0, 1, duration) >= 0.99, 0.01), '/iteration_complete', [iteration, outBuf]);
     }).add;
 };
 
@@ -32,7 +43,7 @@
     // Buffers will be allocated in ~loadSourceAudio based on actual audio duration
     
     // Load impulse response and check for issues
-    ~room.irBuffer = Buffer.read(Server.default, "/Users/andlundq/dev/sitcomhaha/src/ir/trim3k.wav", action: { |buf|
+    ~room.irBuffer = Buffer.read(Server.default, "/Users/andlundq/dev/sitcomhaha/src/ir/5-44k.wav", action: { |buf|
         "Impulse response loaded".postln;
         ("IR Duration: " ++ buf.duration ++ " seconds").postln;
         ("IR Channels: " ++ buf.numChannels).postln;
@@ -75,19 +86,37 @@
 ~loadSourceAudio = { |path|
     if(~room.sourceBuffer.notNil) { ~room.sourceBuffer.free };
     ~room.sourceBuffer = Buffer.read(Server.default, path, action: { |buf|
-        var audioDuration = buf.duration;
-        var irDuration = if(~room.irBuffer.notNil) { ~room.irBuffer.duration } { 2.0 };
-        var totalDuration = audioDuration + irDuration + 1.0; // Extra 1 sec safety
+        var audioDuration, irDuration, maxDuration, iterationDuration, totalDuration;
+        
+        audioDuration = buf.duration;
+        irDuration = if(~room.irBuffer.notNil) { ~room.irBuffer.duration } { 2.0 };
+        
+        // Calculate the maximum possible duration after all iterations
+        // Each iteration adds IR_duration - 1/sampleRate to the previous duration
+        maxDuration = audioDuration;
+        
+        // Calculate duration after each iteration
+        for(1, ~room.maxIterations, { |i|
+            iterationDuration = maxDuration + irDuration - (1.0/Server.default.sampleRate);
+            maxDuration = iterationDuration;
+        });
+        
+        totalDuration = maxDuration + 5.0; // Extra 5 sec safety
         
         ("Source audio duration: " ++ audioDuration ++ " seconds").postln;
         ("IR duration: " ++ irDuration ++ " seconds").postln;
+        ("Max duration after " ++ ~room.maxIterations ++ " iterations: " ++ maxDuration ++ " seconds").postln;
         ("Required buffer duration: " ++ totalDuration ++ " seconds").postln;
         
-        // Reallocate buffers to fit the full audio + IR tail
+        // Reallocate buffers to fit the maximum possible convolution output
         if(~room.buffers.notNil) { ~room.buffers.do(_.free) };
         ~room.buffers = Array.fill(~room.maxIterations + 1, { 
             Buffer.alloc(Server.default, totalDuration * Server.default.sampleRate, 2)
         });
+        
+        // Initialize recorded durations array
+        ~room.recordedDurations = Array.fill(~room.maxIterations + 1, 0);
+        ~room.recordedDurations[0] = audioDuration; // Initial audio duration
         
         buf.copyData(~room.buffers[0]);
         "Audio loaded with properly sized buffers".postln;
@@ -95,20 +124,70 @@
 };
 
 ~setupOSCResponder = {
+    // Add a test responder to see if OSC is working at all
+    OSCdef(\testResponder, { |msg| "TEST OSC RECEIVED!".postln; }, '/test');
+    
     OSCdef(\iterationComplete, { |msg|
         var iteration = msg[3];
-        ("Iteration " ++ iteration ++ " done").postln;
+        ("OSC received: Iteration " ++ iteration ++ " done").postln;
+        ("Current iteration: " ++ ~room.currentIteration).postln;
+        ("Max iterations: " ++ ~room.maxIterations).postln;
         if(iteration < ~room.maxIterations) {
+            ("Scheduling next iteration after " ++ ~room.iterationDelay ++ " seconds").postln;
             { ~room.iterationDelay.wait; ~processNextIteration.value; }.fork;
         } { "Complete!".postln; }
     }, '/iteration_complete');
+    
+    // Test the OSC system
+    { 1.wait; SendReply.kr(Impulse.kr(0), '/test', []); }.fork;
+};
+
+// Add a manual test function
+~testOSC = {
+    "Testing OSC system...".postln;
+    SynthDef(\testOSC, { SendReply.kr(Impulse.kr(0), '/test', []); }).add;
+    Server.default.sync;
+    Synth(\testOSC);
+};
+
+// Manual trigger for testing
+~manualTrigger = {
+    "Manual trigger test".postln;
+    SendReply.kr(Impulse.kr(0), '/iteration_complete', [1, 0]);
 };
 
 ~processNextIteration = {
     ~room.currentIteration = ~room.currentIteration + 1;
     if(~room.currentIteration <= ~room.maxIterations) {
+        var inputDuration, totalDuration;
+        
         ("Starting iteration " ++ ~room.currentIteration).postln;
-        Synth(\roomProcessor, [\inBuf, ~room.buffers[~room.currentIteration - 1], \outBuf, ~room.buffers[~room.currentIteration], \irBuf, ~room.irSpectral.bufnum, \iteration, ~room.currentIteration]);
+        ("Input buffer: " ++ ~room.buffers[~room.currentIteration - 1].bufnum).postln;
+        ("Output buffer: " ++ ~room.buffers[~room.currentIteration].bufnum).postln;
+        ("IR spectral buffer: " ++ ~room.irSpectral.bufnum).postln;
+        ("IR duration: " ++ ~room.irBuffer.duration).postln;
+        
+        // Calculate duration on client side using actual recorded duration from previous iteration
+        inputDuration = ~room.recordedDurations[~room.currentIteration - 1];
+        totalDuration = inputDuration + ~room.irBuffer.duration - (1.0/Server.default.sampleRate);
+        
+        // Store the calculated duration for the next iteration
+        ~room.recordedDurations[~room.currentIteration] = totalDuration;
+        
+        ("Input duration: " ++ inputDuration ++ " seconds").postln;
+        ("Calculated total duration: " ++ totalDuration ++ " seconds").postln;
+        ("Buffer capacity: " ++ ~room.buffers[~room.currentIteration].duration ++ " seconds").postln;
+        
+        if(totalDuration > ~room.buffers[~room.currentIteration].duration) {
+            "*** WARNING: Calculated duration exceeds buffer capacity! ***".postln;
+        };
+        
+        Synth(\roomProcessor, [\inBuf, ~room.buffers[~room.currentIteration - 1], \outBuf, ~room.buffers[~room.currentIteration], \irBuf, ~room.irSpectral.bufnum, \irDuration, ~room.irBuffer.duration, \iteration, ~room.currentIteration]);
+        ("Synth created for iteration " ++ ~room.currentIteration).postln;
+        
+        // Start timer separately with calculated duration
+        Synth(\timer, [\duration, totalDuration, \iteration, ~room.currentIteration, \outBuf, ~room.buffers[~room.currentIteration].bufnum]);
+        ("Timer created for iteration " ++ ~room.currentIteration).postln;
     };
 };
 
