@@ -1,4 +1,4 @@
-~room = (currentIteration: 0, maxIterations: 32, iterationDelay: 1.0, sourceBuffer: nil, buffers: nil, irBuffer: nil);
+~room = (currentIteration: 0, maxIterations: 32, iterationDelay: 1.0, sourceBuffer: nil, buffers: nil, irBuffer: nil, irSpectral: nil, fftSize: 4096);
 
 ~setupSynthDefs = {
     SynthDef(\playFile, { arg buf, out=0, amp=0.7; var sig; sig = PlayBuf.ar(2, buf, BufRateScale.kr(buf), doneAction: 2); Out.ar(out, sig * amp); }).add;
@@ -9,10 +9,10 @@
         sig = PlayBuf.ar(2, inBuf, BufRateScale.kr(inBuf), loop: 0, doneAction: 2);
         duration = BufDur.kr(inBuf);
         
-        // Apply convolution with level control
+        // Apply convolution with level control using spectral buffer
         roomSig = [
-            PartConv.ar(sig[0], 2048, irBuf),
-            PartConv.ar(sig[1], 2048, irBuf)
+            PartConv.ar(sig[0], ~room.fftSize, irBuf),
+            PartConv.ar(sig[1], ~room.fftSize, irBuf)
         ];
         
         // Clean up signal without arbitrary scaling
@@ -32,7 +32,7 @@
     ~room.buffers = Array.fill(~room.maxIterations + 1, { Buffer.alloc(Server.default, Server.default.sampleRate * 10, 2) });
     
     // Load impulse response and check for issues
-    ~room.irBuffer = Buffer.read(Server.default, "/Users/andlundq/dev/sitcomhaha/src/ir/main_ir.wav", action: { |buf|
+    ~room.irBuffer = Buffer.read(Server.default, "/Users/andlundq/dev/sitcomhaha/src/ir/5-44k.wav", action: { |buf|
         "Impulse response loaded".postln;
         ("IR Duration: " ++ buf.duration ++ " seconds").postln;
         ("IR Channels: " ++ buf.numChannels).postln;
@@ -46,13 +46,25 @@
         };
         
         buf.loadToFloatArray(action: { |array|
-            var hasNaN = array.any(_.isNaN);
-            var maxVal = array.maxItem;
-            var minVal = array.minItem;
+            var hasNaN, maxVal, minVal, bufSize;
+            
+            hasNaN = array.any(_.isNaN);
+            maxVal = array.maxItem;
+            minVal = array.minItem;
             ("IR has NaN values: " ++ hasNaN).postln;
             ("IR max value: " ++ maxVal).postln;
             ("IR min value: " ++ minVal).postln;
             if(hasNaN) { "*** IR FILE HAS NaN VALUES - THIS WILL BREAK CONVOLUTION ***".postln; };
+            
+            // Prepare PartConv spectral buffer
+            "Preparing PartConv spectral data...".postln;
+            bufSize = PartConv.calcBufSize(~room.fftSize, buf);
+            ("Spectral buffer size: " ++ bufSize ++ " frames").postln;
+            
+            ~room.irSpectral = Buffer.alloc(Server.default, bufSize, 1);
+            ~room.irSpectral.preparePartConv(buf, ~room.fftSize);
+            Server.default.sync;
+            "PartConv spectral data prepared".postln;
         });
     });
     
@@ -82,7 +94,7 @@
     ~room.currentIteration = ~room.currentIteration + 1;
     if(~room.currentIteration <= ~room.maxIterations) {
         ("Starting iteration " ++ ~room.currentIteration).postln;
-        Synth(\roomProcessor, [\inBuf, ~room.buffers[~room.currentIteration - 1], \outBuf, ~room.buffers[~room.currentIteration], \irBuf, ~room.irBuffer, \iteration, ~room.currentIteration]);
+        Synth(\roomProcessor, [\inBuf, ~room.buffers[~room.currentIteration - 1], \outBuf, ~room.buffers[~room.currentIteration], \irBuf, ~room.irSpectral.bufnum, \iteration, ~room.currentIteration]);
     };
 };
 
@@ -100,6 +112,7 @@
     OSCdef(\iterationComplete).free; 
     if(~room.sourceBuffer.notNil) { ~room.sourceBuffer.free }; 
     if(~room.irBuffer.notNil) { ~room.irBuffer.free }; 
+    if(~room.irSpectral.notNil) { ~room.irSpectral.free }; 
     if(~room.buffers.notNil) { ~room.buffers.do(_.free) }; 
     ~room.buffers = nil; 
 };
@@ -107,7 +120,6 @@
 ~initComplete = {
     if(Server.default.serverRunning.not) {
         // Set memory size before booting
-        Server.default.options.memSize = 65536;
         Server.default.boot;
         Server.default.doWhenBooted({ ~initRoomSimulation.value; ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/nils/asdf2.wav"); });
     } { ~initRoomSimulation.value; ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/asdf2.wav"); };
