@@ -32,7 +32,7 @@
     // Buffers will be allocated in ~loadSourceAudio based on actual audio duration
     
     // Load impulse response and check for issues
-    ~room.irBuffer = Buffer.read(Server.default, "/Users/andlundq/dev/sitcomhaha/src/ir/5-44k.wav", action: { |buf|
+    ~room.irBuffer = Buffer.read(Server.default, "/Users/andlundq/dev/sitcomhaha/src/ir/trim3k.wav", action: { |buf|
         "Impulse response loaded".postln;
         ("IR Duration: " ++ buf.duration ++ " seconds").postln;
         ("IR Channels: " ++ buf.numChannels).postln;
