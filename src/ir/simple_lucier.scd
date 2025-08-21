@@ -11,7 +11,7 @@
     }).add;
     
     SynthDef(\roomProcessor, { 
-        arg inBuf, outBuf, irBuf, irDuration, iteration=0, roomGain=0.7;
+        arg inBuf, outBuf, irBuf, irDuration, iteration=0, roomGain=0.15;
         var sig, duration, roomSig, totalDuration;
         
         sig = PlayBuf.ar(2, inBuf, BufRateScale.kr(inBuf), loop: 0, doneAction: 2);
@@ -167,8 +167,19 @@
         ("IR spectral buffer: " ++ ~room.irSpectral.bufnum).postln;
         ("IR duration: " ++ ~room.irBuffer.duration).postln;
         
-        // Calculate duration on client side using actual recorded duration from previous iteration
-        inputDuration = ~room.recordedDurations[~room.currentIteration - 1];
+        // Calculate duration on client side
+        if(~room.currentIteration == 1) {
+            // For iteration 1, use source audio duration
+            if(~room.sourceBuffer.isNil) {
+                "ERROR: Source buffer not loaded!".postln;
+                ^nil;
+            };
+            inputDuration = ~room.sourceBuffer.duration;
+        } {
+            // For subsequent iterations, use the recorded duration from previous iteration
+            inputDuration = ~room.recordedDurations[~room.currentIteration - 1];
+        };
+        
         totalDuration = inputDuration + ~room.irBuffer.duration - (1.0/Server.default.sampleRate);
         
         // Store the calculated duration for the next iteration
@@ -201,6 +212,16 @@
 
 ~playIteration = { |n| if(n <= ~room.currentIteration) { Synth(\playFile, [\buf, ~room.buffers[n]]) } { "Not ready".postln } };
 ~exportIteration = { |n, path| if(n <= ~room.currentIteration) { ~room.buffers[n].write(path, "wav", "float") } };
+
+// Check current status
+~status = {
+    ("Current iteration: " ++ ~room.currentIteration ++ " / " ++ ~room.maxIterations).postln;
+    if(~room.currentIteration > 0) {
+        ("Latest iteration duration: " ++ ~room.recordedDurations[~room.currentIteration] ++ " seconds").postln;
+    };
+    ("Server memory: " ++ Server.default.options.memSize).postln;
+};
+
 ~cleanup = { 
     OSCdef(\iterationComplete).free; 
     if(~room.sourceBuffer.notNil) { ~room.sourceBuffer.free }; 
@@ -213,13 +234,22 @@
 ~initComplete = {
     if(Server.default.serverRunning.not) {
         // Set memory size before booting
+        Server.default.options.memSize = 32768; // Increase memory size
+        Server.default.options.blockSize = 512;
         Server.default.boot;
-        Server.default.doWhenBooted({ ~initRoomSimulation.value; ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/laughter.wav"); });
-    } { ~initRoomSimulation.value; ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/laughter.wav"); };
+        Server.default.doWhenBooted({ 
+            ~initRoomSimulation.value; 
+            ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/laughter.wav");
+        });
+    } { 
+        ~initRoomSimulation.value; 
+        ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/laughter.wav");
+    };
 };
 
 "Quick start: ~initComplete.value then ~startRoomSimulation.value".postln;
-"Play: ~playIteration.(n)  Export: ~exportIteration.(n, path)  Clean: ~cleanup.value".postln;
+"Play: ~playIteration.(n)  Export: ~exportIteration.(n, path)  Status: ~status.value  Clean: ~cleanup.value".postln;
 
 ~initComplete.value;
 ~startRoomSimulation.value;
+// Remove the automatic start - let user start manually after audio is loaded
