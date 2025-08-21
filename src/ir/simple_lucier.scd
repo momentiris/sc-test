@@ -10,6 +10,13 @@
         SendReply.kr(trigger, '/iteration_complete', [iteration, outBuf]);
     }).add;
     
+    // Copy original audio without convolution
+    SynthDef(\copyOriginal, { |inBuf, outBuf|
+        var sig = PlayBuf.ar(2, inBuf, BufRateScale.kr(inBuf), loop: 0, doneAction: 2);
+        Out.ar(0, sig * 0.85); // Higher gain for clean audio
+        RecordBuf.ar(sig, outBuf, 0, 1, 0, 1, 0, 1); // Record to buffer
+    }).add;
+    
     SynthDef(\roomProcessor, { 
         arg inBuf, outBuf, irBuf, irDuration, iteration=0, roomGain=0.15;
         var sig, duration, roomSig, totalDuration;
@@ -175,12 +182,12 @@
                 ^nil;
             };
             inputDuration = ~room.sourceBuffer.duration;
+            totalDuration = inputDuration; // No convolution added for iteration 1
         } {
             // For subsequent iterations, use the recorded duration from previous iteration
             inputDuration = ~room.recordedDurations[~room.currentIteration - 1];
+            totalDuration = inputDuration + ~room.irBuffer.duration - (1.0/Server.default.sampleRate);
         };
-        
-        totalDuration = inputDuration + ~room.irBuffer.duration - (1.0/Server.default.sampleRate);
         
         // Store the calculated duration for the next iteration
         ~room.recordedDurations[~room.currentIteration] = totalDuration;
@@ -193,7 +200,16 @@
             "*** WARNING: Calculated duration exceeds buffer capacity! ***".postln;
         };
         
-        Synth(\roomProcessor, [\inBuf, ~room.buffers[~room.currentIteration - 1], \outBuf, ~room.buffers[~room.currentIteration], \irBuf, ~room.irSpectral.bufnum, \irDuration, ~room.irBuffer.duration, \iteration, ~room.currentIteration]);
+        if(~room.currentIteration == 1) {
+            // Iteration 1: Just copy the original audio without convolution
+            ("Iteration 1: Copying original audio without convolution").postln;
+            Synth(\copyOriginal, [\inBuf, ~room.sourceBuffer, \outBuf, ~room.buffers[~room.currentIteration]]);
+        } {
+            // Iteration 2+: Add convolution to previous iteration
+            ("Iteration " ++ ~room.currentIteration ++ ": Adding convolution").postln;
+            Synth(\roomProcessor, [\inBuf, ~room.buffers[~room.currentIteration - 1], \outBuf, ~room.buffers[~room.currentIteration], \irBuf, ~room.irSpectral.bufnum, \irDuration, ~room.irBuffer.duration, \iteration, ~room.currentIteration]);
+        };
+        
         ("Synth created for iteration " ++ ~room.currentIteration).postln;
         
         // Start timer separately with calculated duration
