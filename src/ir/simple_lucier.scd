@@ -255,11 +255,11 @@
         Server.default.boot;
         Server.default.doWhenBooted({ 
             ~initRoomSimulation.value; 
-            ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/laughter.wav");
+            ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/skratt2.wav");
         });
     } { 
         ~initRoomSimulation.value; 
-        ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/laughter.wav");
+        ~loadSourceAudio.("/Users/andlundq/dev/sitcomhaha/src/ir/skratt2.wav");
     };
 };
 
